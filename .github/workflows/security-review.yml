@@ -11,15 +11,13 @@ permissions: {}
 
 jobs:
   fetch-pr:
-    name: Fetch and redact PR diff
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
 
     steps:
-      - name: Checkout trusted main
+      - name: Checkout trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -30,50 +28,29 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependency
-        run: python -m pip install --disable-pip-version-check "requests==2.32.5"
-
-      - name: Install and verify Gitleaks
-        env:
-          GITLEAKS_VERSION: "8.30.1"
-          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-        run: |
-          set -euo pipefail
-          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-
-          curl --fail --silent --show-error --location \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}" \
-            --output "$archive"
-
-          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check -
-
-          sudo tar -xzf "$archive" -C /usr/local/bin gitleaks
-          rm "$archive"
-          gitleaks version
-
       - name: Fetch and redact PR diff
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python github_review.py fetch --output pr.diff
+        run: |
+          python github_review.py fetch
 
       - name: Upload redacted diff
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: redacted-pr-diff
-          path: pr.diff
-          retention-days: 1
+          path: redacted-pr-diff.txt
+          if-no-files-found: error
 
   ai-review:
-    name: AI security analysis
-    needs: fetch-pr
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    needs: fetch-pr
     permissions:
       contents: read
 
     steps:
-      - name: Checkout trusted main
+      - name: Checkout trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -83,66 +60,39 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
-
-      - name: Install dependency
-        run: python -m pip install --disable-pip-version-check "requests==2.32.5"
-
-      - name: Install and verify Gitleaks
-        env:
-          GITLEAKS_VERSION: "8.30.1"
-          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-        run: |
-          set -euo pipefail
-          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-
-          curl --fail --silent --show-error --location \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}" \
-            --output "$archive"
-
-          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check -
-
-          sudo tar -xzf "$archive" -C /usr/local/bin gitleaks
-          rm "$archive"
-          gitleaks version
 
       - name: Download redacted diff
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: redacted-pr-diff
 
-      - name: Run AI review
+      - name: Run AI security review
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          python ai_review.py \
-            --input pr.diff \
-            --output review.md \
-            --models "openrouter/free" \
-            --source-label "Pull Request #$PR_NUMBER"
+          python ai_review.py redacted-pr-diff.txt review.md
 
-      - name: Upload review report
+      - name: Upload AI review report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ai-review-report
           path: review.md
-          retention-days: 1
+          if-no-files-found: error
 
   publish-report:
-    name: Publish PR comment
-    needs: ai-review
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    needs: ai-review
     permissions:
       issues: write
+      pull-requests: write
 
     steps:
-      - name: Download AI report
+      - name: Download AI review report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ai-review-report
 
-      - name: Publish report
+      - name: Publish report as PR comment
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
