@@ -192,7 +192,7 @@ jobs:
               method="POST",
           )
 
-              try:
+          try:
               with urllib.request.urlopen(request, timeout=30) as response:
                   print(f"GitHub comment created: HTTP {response.status}")
 
