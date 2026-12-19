@@ -85,7 +85,6 @@ jobs:
     permissions:
       issues: write
       pull-requests: write
-      pull-requests: write
 
     steps:
       - name: Download AI review report
