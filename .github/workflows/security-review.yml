@@ -133,8 +133,14 @@ jobs:
       - name: Run AI security review
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          AI_MODELS: ${{ vars.AI_MODELS }}
         run: |
-          python ai_review.py redacted-pr-diff.txt review.md
+          set -euo pipefail
+          : "${AI_MODELS:?Set the AI_MODELS repository variable}"
+          python ai_review.py \
+            --input redacted-pr-diff.txt \
+            --output review.md \
+            --models "$AI_MODELS"
 
       - name: Upload AI review report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
