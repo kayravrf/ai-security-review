@@ -1,4 +1,3 @@
-
 name: AI Security Review
 
 on:
@@ -19,7 +18,7 @@ jobs:
       pull-requests: read
 
     steps:
-      - name: Checkout trusted main
+      - name: Checkout trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -54,26 +53,39 @@ jobs:
       - name: Fetch and redact PR diff
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python github_review.py fetch --output pr.diff
+        run: |
+          python github_review.py fetch --output redacted-pr-diff.txt
+
+      - name: Verify redacted diff
+        run: |
+          set -euo pipefail
+          gitleaks dir \
+            --config .gitleaks.toml \
+            --no-banner \
+            --redact \
+            --exit-code 1 \
+            redacted-pr-diff.txt
 
       - name: Upload redacted diff
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: redacted-pr-diff
-          path: pr.diff
+          path: redacted-pr-diff.txt
+          if-no-files-found: error
           retention-days: 1
 
   ai-review:
-    name: AI security analysis
-    needs: fetch-pr
+    name: Run AI security review
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    needs: fetch-pr
+    timeout-minutes: 10
     permissions:
       contents: read
 
     steps:
-      - name: Checkout trusted main
+      - name: Checkout trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -110,22 +122,34 @@ jobs:
         with:
           name: redacted-pr-diff
 
-      - name: Run AI review
+      - name: Verify diff before AI review
+        run: |
+          set -euo pipefail
+          gitleaks dir \
+            --config .gitleaks.toml \
+            --no-banner \
+            --redact \
+            --exit-code 1 \
+            redacted-pr-diff.txt
+
+      - name: Run AI security review
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          AI_MODELS: ${{ vars.AI_MODELS }}
         run: |
+          set -euo pipefail
+          : "${AI_MODELS:?Set the AI_MODELS repository variable}"
           python ai_review.py \
-            --input pr.diff \
+            --input redacted-pr-diff.txt \
             --output review.md \
-            --models "openrouter/free" \
-            --source-label "Pull Request #$PR_NUMBER"
+            --models "$AI_MODELS"
 
-      - name: Upload review report
+      - name: Upload AI review report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ai-review-report
           path: review.md
+          if-no-files-found: error
           retention-days: 1
 
   publish-report:
@@ -138,7 +162,7 @@ jobs:
       pull-requests: write
 
     steps:
-      - name: Download AI report
+      - name: Download AI review report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ai-review-report
@@ -196,7 +220,6 @@ jobs:
           try:
               with urllib.request.urlopen(request, timeout=30) as response:
                   print(f"GitHub comment created: HTTP {response.status}")
-
           except urllib.error.HTTPError as exc:
               print(f"GitHub API Error: HTTP {exc.code}")
               print(exc.read().decode("utf-8", errors="replace")[:2000])

@@ -183,7 +183,6 @@ def call_model(
             )
 
             if response.status_code == 429 or response.status_code >= 500:
-
                 if attempt >= retries:
                     response.raise_for_status()
 
@@ -193,13 +192,27 @@ def call_model(
             response.raise_for_status()
 
             data = response.json()
+            choices = data.get("choices") or []
 
-            output = data["choices"][0]["message"]["content"]
+            output = None
+            finish_reason = None
 
-            if not isinstance(output, str) or not output.strip():
-                raise RuntimeError("Model returned an empty response")
+            if choices and isinstance(choices[0], dict):
+                message = choices[0].get("message") or {}
+                if isinstance(message, dict):
+                    output = message.get("content")
+                finish_reason = choices[0].get("finish_reason")
 
-            return output
+            if isinstance(output, str) and output.strip():
+                return output
+
+            if attempt >= retries:
+                raise RuntimeError(
+                    "Model returned an empty response "
+                    f"(finish_reason={finish_reason!r})"
+                )
+
+            time.sleep(min(2 ** attempt, 8))
 
         except (requests.Timeout, requests.ConnectionError):
 
@@ -209,6 +222,7 @@ def call_model(
             time.sleep(min(2 ** attempt, 8))
 
     raise RuntimeError("OpenRouter request failed")
+
 
 
 def sanitize_github_output(text: str) -> str:
@@ -294,63 +308,62 @@ def run_review(
 
     for chunk_index, chunk in enumerate(chunks, 1):
 
-        for model in models:
-
-            label = (
-                source_label
-                if len(chunks) == 1
-                else (
-                    f"{source_label} "
-                    f"(part {chunk_index}/{len(chunks)})"
-                )
-            )
-
-            prompt_content = build_untrusted_prompt(chunk)
-
-            output = _call_model(
-                model,
-                prompt_content,
-                api_key,
-            )
-
-            if not isinstance(output, str):
-                raise RuntimeError("Invalid model response type")
-
-            # Second security boundary:
-            # Scan AI response before using it.
-            safe_output, output_counts = secure_redact(output)
-
-            if output_counts:
-                sections.append(
-                    "**Warning:** Potential secrets were detected "
-                    "and redacted from the AI response."
-                )
-
-            # Limit model output.
-            if len(safe_output) > MAX_MODEL_OUTPUT_CHARS:
-                safe_output = (
-                    safe_output[:MAX_MODEL_OUTPUT_CHARS]
-                    + "\n\n[Output truncated due to length limit.]"
-                )
-
-            # Harden output before publishing it.
-            safe_output = sanitize_github_output(safe_output)
-
-            heading = f"## {label}\n"
-
-            if len(models) > 1:
-                heading += f"### Model: `{model}`\n"
-
-            sections.append(
-                heading + safe_output.strip()
-            )
-
-    if len(models) > 1:
-        sections.insert(
-            0,
-            f"*Reviewed with {len(models)} models. "
-            "Outputs are shown separately.*"
+        label = (
+            source_label
+            if len(chunks) == 1
+            else f"{source_label} (part {chunk_index}/{len(chunks)})"
         )
+
+        prompt_content = build_untrusted_prompt(chunk)
+
+        output = None
+        selected_model = None
+        model_errors = []
+
+        for model in models:
+            try:
+                candidate = _call_model(
+                    model,
+                    prompt_content,
+                    api_key,
+                )
+
+                if not isinstance(candidate, str) or not candidate.strip():
+                    raise RuntimeError("Empty or invalid model response")
+
+                output = candidate
+                selected_model = model
+                break
+
+            except Exception as exc:
+                model_errors.append(f"{model}: {type(exc).__name__}")
+
+        if output is None:
+            raise RuntimeError(
+                "All configured models failed: "
+                + "; ".join(model_errors)
+            )
+
+        safe_output, output_counts = secure_redact(output)
+
+        if output_counts:
+            sections.append(
+                "**Warning:** Potential secrets were detected "
+                "and redacted from the AI response."
+            )
+
+        if len(safe_output) > MAX_MODEL_OUTPUT_CHARS:
+            safe_output = (
+                safe_output[:MAX_MODEL_OUTPUT_CHARS]
+                + "\\n\\n[Output truncated due to length limit.]"
+            )
+
+        safe_output = sanitize_github_output(safe_output)
+
+        heading = f"## {label}\\n"
+        heading += f"### Model: `{selected_model}`\\n"
+
+        sections.append(heading + safe_output.strip())
 
     report = (
         "## AI Security Review\n\n"
@@ -459,6 +472,30 @@ def self_test():
     assert "@\u200b everyone" not in sanitized
     assert "URL omitted" in sanitized
     assert "] (" in sanitized
+
+    # Verify fallback: first model fails, second model succeeds.
+    fallback_calls = []
+
+    def fake_fallback(model, content, key):
+        fallback_calls.append(model)
+
+        if model == "mock/failing":
+            raise RuntimeError("Simulated model failure")
+
+        return "Fallback model succeeded."
+
+    fallback_report = run_review(
+        "Safe test content",
+        ["mock/failing", "mock/working"],
+        "test-key",
+        10,
+        "Fallback Test",
+        _call_model=fake_fallback,
+    )
+
+    assert fallback_calls == ["mock/failing", "mock/working"]
+    assert "Fallback model succeeded." in fallback_report
+    assert "mock/working" in fallback_report
 
     try:
         run_review(
