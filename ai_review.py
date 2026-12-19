@@ -153,7 +153,7 @@ def call_model(
     model: str,
     content: str,
     api_key: str,
-    retries: int = 3
+    retries: int = 1
 ) -> str:
 
     url = "https://openrouter.ai/api/v1/chat/completions"
@@ -179,7 +179,7 @@ def call_model(
                 url,
                 headers=headers,
                 json=payload,
-                timeout=(10, 90),
+                timeout=(10, 45),
             )
 
             if response.status_code == 429 or response.status_code >= 500:
