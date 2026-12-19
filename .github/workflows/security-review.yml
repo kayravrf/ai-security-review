@@ -222,5 +222,6 @@ jobs:
                   print(f"GitHub comment created: HTTP {response.status}")
           except urllib.error.HTTPError as exc:
               print(f"GitHub API Error: HTTP {exc.code}")
+              print(exc.read().decode("utf-8", errors="replace")[:2000])
               raise SystemExit(1)
           PY
