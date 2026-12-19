@@ -1,6 +1,17 @@
 name: AI Security Review
 
 on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull Request number"
+        required: true
+        type: string
+      models:
+        description: "AI models (comma-separated; leave empty for default)"
+        required: false
+        type: string
+
   pull_request_target:
     types: [opened, synchronize, reopened]
     branches:
@@ -54,7 +65,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
         run: |
           python github_review.py fetch --output redacted-pr-diff.txt
 
@@ -135,7 +146,7 @@ jobs:
       - name: Run AI security review
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          AI_MODELS: ${{ vars.AI_MODELS }}
+          AI_MODELS: ${{ inputs.models || vars.AI_MODELS }}
         run: |
           set -euo pipefail
           : "${AI_MODELS:?Set the AI_MODELS repository variable}"
@@ -171,7 +182,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
         run: |
           python3 - <<'PY'
           import json
