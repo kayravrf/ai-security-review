@@ -169,13 +169,13 @@ jobs:
               raise SystemExit("Review report is empty")
 
           body = (
-              "<!-- ai-security-review -->\\n"
-              "Automated AI-assisted static security review.\\n\\n"
+              "<!-- ai-security-review -->\n"
+              "Automated AI-assisted static security review.\n\n"
               + report
           )
 
           if len(body) > 60000:
-              body = body[:59900] + "\\n\\n[Report truncated.]"
+              body = body[:59900] + "\n\n[Report truncated.]"
 
           url = (
               f"https://api.github.com/repos/{repository}"
