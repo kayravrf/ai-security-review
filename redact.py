@@ -9,7 +9,7 @@ CONFIG = Path(__file__).resolve().parent / ".gitleaks.toml"
 
 
 def gitleaks_redact(text: str) -> tuple[str, dict[str, int]]:
-    """Detect and redact secrets using Gitleaks findings."""
+    """Detect and remove secret values using Gitleaks findings."""
 
     if not isinstance(text, str):
         raise TypeError("Input must be a string")
@@ -90,12 +90,10 @@ def gitleaks_redact(text: str) -> tuple[str, dict[str, int]]:
 
         for secret in sorted(secrets, key=len, reverse=True):
             rule = secrets[secret]
-            marker = f"[REDACTED:{rule}]"
-
             occurrences = safe_text.count(secret)
 
             if occurrences:
-                safe_text = safe_text.replace(secret, marker)
+                safe_text = safe_text.replace(secret, "")
                 counts[rule] = counts.get(rule, 0) + occurrences
 
         return safe_text, counts
