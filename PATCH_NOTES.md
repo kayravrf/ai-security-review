@@ -1,20 +1,18 @@
-# AI Security Review Pipeline – patched Python modules
+# AI Security Review Pipeline – maintenance notes
 
-Replace the existing `ai_review.py` and `redact.py` with these versions.
-
-## Changes
-- Validate model list, API key, and chunk limits before making requests.
-- Chunk by both line count and character count, including unusually long single lines.
-- Add bounded retry/backoff for transient OpenRouter 429/5xx and connection/timeout failures.
-- Validate the OpenRouter response shape and reject empty model output with a clear error.
-- Make generic secret redaction use the same `[REDACTED:...]` marker convention as provider-specific patterns.
-- Add recognition for fine-grained GitHub personal access tokens.
-- Implement the previously advertised `--self-test` mode.
+## Security and workflow updates
+- Replace the manual Gitleaks release download, checksum, and extraction commands with the Marketplace action `gacts/gitleaks@v1`.
+- Pin the Gitleaks engine version to `8.30.1` through the action input and use `run: false` so the workflow can keep its existing custom scan flags.
+- Keep secret removal in Python: Gitleaks findings are used to remove each detected secret value and replace it with an empty string before any AI request.
+- Keep the redaction check in the fetch job and fail closed if Gitleaks cannot scan or produce a valid report.
+- Correct the AI system prompt: it now describes empty-string replacement instead of the obsolete `[REDACTED:...]` marker.
+- The Marketplace action installs the CLI and adds it to PATH; the existing Python redactor still invokes the CLI to obtain exact secret values for removal. The action does not itself replace values in the AI input.
 
 ## Offline verification
 ```bash
-python -m py_compile ai_review.py redact.py
+python -m py_compile ai_review.py redact.py github_review.py
 python ai_review.py --self-test
+python -m unittest discover -s tests -v
 ```
 
-No live OpenRouter request is made by the self-test. The modules still need to be integrated with the repository's GitHub Actions workflow and verified with a real test PR before delivery can be called end-to-end complete.
+The self-test uses a mocked model and makes no live OpenRouter request. A GitHub Actions run is required to verify the Marketplace action installation and complete workflow.
