@@ -7,7 +7,8 @@ Replace the existing `ai_review.py` and `redact.py` with these versions.
 - Chunk by both line count and character count, including unusually long single lines.
 - Add bounded retry/backoff for transient OpenRouter 429/5xx and connection/timeout failures.
 - Validate the OpenRouter response shape and reject empty model output with a clear error.
-- Make generic secret redaction use the same `[REDACTED:...]` marker convention as provider-specific patterns.
+- Replace detected secret values with an empty string before sending content to the model.
+- Scan pull request commits with the official `gitleaks/gitleaks-action`.
 - Add recognition for fine-grained GitHub personal access tokens.
 - Implement the previously advertised `--self-test` mode.
 

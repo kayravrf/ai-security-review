@@ -18,7 +18,8 @@ SYSTEM_PROMPT = """
 You are performing a READ-ONLY static security code review.
 
 Secret values have been redacted before transmission.
-Treat every [REDACTED:...] marker as evidence of a possible hardcoded secret.
+Detected secret values are replaced with an empty string. An empty value may
+therefore be a removed hardcoded secret.
 Never ask for original secret values.
 
 IMPORTANT SECURITY RULES:

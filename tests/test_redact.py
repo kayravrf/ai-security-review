@@ -25,6 +25,22 @@ class RedactionTests(unittest.TestCase):
         self.assertEqual(cleaned.count('""'), 2)
         self.assertEqual(sum(counts.values()), 2)
 
+    def test_default_rules_are_enabled(self):
+        # Built at runtime so no contiguous token is committed.
+        secret = "ghp_" + "x7Kq9LmP2vRt8WnZ4bYc6HdF1sJa3GeU5oTi"
+
+        cleaned, counts = redact(f'client.login("{secret}")\n')
+
+        self.assertEqual(cleaned, 'client.login("")\n')
+        self.assertTrue(counts)
+
+    def test_keeps_code_references(self):
+        source = 'api_key = os.environ.get("X")\npersist-credentials: false\n'
+
+        cleaned, counts = redact(source)
+
+        self.assertEqual(cleaned, source)
+
     def test_keeps_non_secret_text(self):
         source = 'message = "hello world"\nnumber = 123\n'
 
