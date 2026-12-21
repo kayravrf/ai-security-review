@@ -356,13 +356,13 @@ def run_review(
         if len(safe_output) > MAX_MODEL_OUTPUT_CHARS:
             safe_output = (
                 safe_output[:MAX_MODEL_OUTPUT_CHARS]
-                + "\\n\\n[Output truncated due to length limit.]"
+                + "\n\n[Output truncated due to length limit.]"
             )
 
         safe_output = sanitize_github_output(safe_output)
 
-        heading = f"## {label}\\n"
-        heading += f"### Model: `{selected_model}`\\n"
+        heading = f"## {label}\n"
+        heading += f"### Model: `{selected_model}`\n"
 
         sections.append(heading + safe_output.strip())
 

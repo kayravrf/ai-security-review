@@ -65,6 +65,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(calls, ["mock/failing", "mock/working"])
         self.assertIn("No issues found", report)
         self.assertIn("mock/working", report)
+        self.assertIn("## Test\n### Model:", report)
 
     def test_empty_source_does_not_call_model(self):
         def unexpected(*args):
