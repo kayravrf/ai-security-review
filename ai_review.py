@@ -17,8 +17,8 @@ from redact import redact
 SYSTEM_PROMPT = """
 You are performing a READ-ONLY static security code review.
 
-Secret values have been redacted before transmission.
-Treat every [REDACTED:...] marker as evidence of a possible hardcoded secret.
+Detected secret values are removed and replaced with empty strings before transmission.
+An empty value in a credential-like assignment may indicate a redacted secret.
 Never ask for original secret values.
 
 IMPORTANT SECURITY RULES:
