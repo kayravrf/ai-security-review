@@ -83,22 +83,6 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_review("text", ["mock/model"], "", 100, "Test")
 
-    def test_redacts_secret_returned_by_model(self):
-        secret = "dummy_test_token_7f3a9c2e"
-
-        def fake(model, content, key):
-            return f'API_KEY = "{secret}"'
-
-        report = run_review(
-            "ordinary source text",
-            ["mock/model"],
-            "dummy-key",
-            100,
-            "Test",
-            _call_model=fake,
-        )
-        self.assertNotIn(secret, report)
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

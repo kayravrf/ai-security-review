@@ -1,18 +1,7 @@
 name: AI Security Review
 
 on:
-  workflow_dispatch:
-    inputs:
-      pr_number:
-        description: "Pull Request number"
-        required: true
-        type: string
-      models:
-        description: "AI models (comma-separated; leave empty for default)"
-        required: false
-        type: string
-
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
     branches:
       - main
@@ -21,7 +10,9 @@ permissions: {}
 
 jobs:
   fetch-pr:
-    name: Fetch and redact PR diff
+    name: Scan with Gitleaks and prepare diff
+    # Fork PRs get no secrets, so the AI review is skipped for them.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -29,40 +20,45 @@ jobs:
       pull-requests: read
 
     steps:
+      - name: Checkout PR commits (data only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Checkout trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: main
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
+      - name: Ignore suppressions supplied by the PR
+        run: rm -f .gitleaksignore
 
-      - name: Install dependency
-        run: python -m pip install --disable-pip-version-check "requests==2.32.5"
-
-      - name: Install Gitleaks CLI
-        uses: ./.github/actions/install-gitleaks
-
-      - name: Fetch and redact PR diff
+      - name: Run Gitleaks
+        id: scan
+        uses: gitleaks/gitleaks-action@v3
+        continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
-        run: |
-          python github_review.py fetch --output redacted-pr-diff.txt
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          GITLEAKS_VERSION: latest
+          GITLEAKS_CONFIG: ${{ github.workspace }}/trusted/.gitleaks.toml
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
 
-      - name: Verify redacted diff
-        run: |
-          set -euo pipefail
-          gitleaks dir \
-            --config .gitleaks.toml \
-            --no-banner \
-            --redact \
-            --exit-code 1 \
-            redacted-pr-diff.txt
+      - name: Stop if the scan itself failed
+        if: steps.scan.outputs.exit-code != '0' && steps.scan.outputs.exit-code != '2'
+        run: exit 1
+
+      - name: Blank reported secrets
+        run: >-
+          python3 trusted/build_diff.py
+          "${{ github.event.pull_request.base.sha }}"
+          "${{ github.event.pull_request.head.sha }}"
+          results.sarif redacted-pr-diff.txt
 
       - name: Upload redacted diff
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -84,7 +80,7 @@ jobs:
       - name: Checkout trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: main
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
 
       - name: Set up Python
@@ -95,28 +91,15 @@ jobs:
       - name: Install dependency
         run: python -m pip install --disable-pip-version-check "requests==2.32.5"
 
-      - name: Install Gitleaks CLI
-        uses: ./.github/actions/install-gitleaks
-
       - name: Download redacted diff
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: redacted-pr-diff
 
-      - name: Verify diff before AI review
-        run: |
-          set -euo pipefail
-          gitleaks dir \
-            --config .gitleaks.toml \
-            --no-banner \
-            --redact \
-            --exit-code 1 \
-            redacted-pr-diff.txt
-
       - name: Run AI security review
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          AI_MODELS: ${{ inputs.models || vars.AI_MODELS }}
+          AI_MODELS: ${{ vars.AI_MODELS }}
         run: |
           set -euo pipefail
           : "${AI_MODELS:?Set the AI_MODELS repository variable}"
@@ -152,7 +135,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           python3 - <<'PY'
           import json

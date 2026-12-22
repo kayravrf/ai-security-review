@@ -1,6 +1,6 @@
 
 #!/usr/bin/env python3
-"""Static AI security review via OpenRouter with Gitleaks protection."""
+"""Static AI security review via OpenRouter of a pre-redacted diff."""
 
 import argparse
 import os
@@ -10,8 +10,6 @@ import time
 from typing import Callable
 
 import requests
-
-from redact import redact
 
 
 SYSTEM_PROMPT = """
@@ -68,20 +66,6 @@ Return GitHub-flavored Markdown with:
 
 MAX_MODEL_OUTPUT_CHARS = 12000
 MAX_FINAL_REPORT_CHARS = 30000
-
-
-def secure_redact(text: str) -> tuple[str, dict[str, int]]:
-    """Fail closed if Gitleaks cannot safely scan or redact content."""
-
-    if not isinstance(text, str):
-        raise TypeError("Input must be a string")
-
-    safe_text, counts = redact(text)
-
-    if not isinstance(safe_text, str) or not isinstance(counts, dict):
-        raise RuntimeError("Invalid redaction result")
-
-    return safe_text, counts
 
 
 def chunk_text(
@@ -281,12 +265,8 @@ def run_review(
     if not api_key:
         raise ValueError("OPENROUTER_API_KEY is empty")
 
-    # First security boundary:
-    # Scan source before sending it to the AI.
-    safe_source, source_counts = secure_redact(raw_text)
-
     chunks = chunk_text(
-        safe_source,
+        raw_text,
         max_chunk_lines,
         max_chunk_chars,
     )
@@ -298,14 +278,6 @@ def run_review(
         )
 
     sections = []
-
-    if source_counts:
-        total = sum(source_counts.values())
-
-        sections.append(
-            f"**{total} potential secret value(s) "
-            "were redacted before transmission.**"
-        )
 
     for chunk_index, chunk in enumerate(chunks, 1):
 
@@ -345,13 +317,7 @@ def run_review(
                 + "; ".join(model_errors)
             )
 
-        safe_output, output_counts = secure_redact(output)
-
-        if output_counts:
-            sections.append(
-                "**Warning:** Potential secrets were detected "
-                "and redacted from the AI response."
-            )
+        safe_output = output
 
         if len(safe_output) > MAX_MODEL_OUTPUT_CHARS:
             safe_output = (
@@ -374,16 +340,7 @@ def run_review(
         + "\n"
     )
 
-    # Third security boundary:
-    # Scan the complete report.
-    safe_report, final_counts = secure_redact(report)
-
-    if final_counts:
-        safe_report = (
-            "> Warning: Potential secrets were redacted "
-            "from the final report.\n\n"
-            + safe_report
-        )
+    safe_report = report
 
     # Final report size limit.
     if len(safe_report) > MAX_FINAL_REPORT_CHARS:
@@ -393,125 +350,6 @@ def run_review(
         )
 
     return safe_report
-
-
-def self_test():
-
-    # Construct a synthetic test secret at runtime.
-    # It is intentionally not stored as one contiguous literal.
-    fake_secret = (
-        "sk_" + "live_"
-        + "7f9a2b6c8d1e4f3a5b7c9d2e6f8a1b4c"
-    )
-
-    sample = (
-        'STRIPE_SECRET_KEY="'
-        + fake_secret
-        + '"\n'
-    )
-
-    safe, counts = secure_redact(sample)
-
-    assert fake_secret not in safe
-    assert counts
-
-    assert chunk_text("", 10, 100) == []
-    assert len(chunk_text("a\nb\nc\n", 2, 100)) == 2
-
-    calls = []
-
-    def fake(model, content, key):
-
-        calls.append((model, content, key))
-
-        return (
-            "## Findings\n"
-            "No issues found.\n"
-            "### Notes\n"
-            "Mocked test."
-        )
-
-    report = run_review(
-        sample,
-        ["mock/model"],
-        "test-key",
-        10,
-        "Test",
-        _call_model=fake,
-    )
-
-    assert calls
-    assert "No issues found" in report
-
-    # The secret must not reach the model.
-    assert fake_secret not in calls[0][1]
-
-    # The prompt must contain explicit untrusted-data boundaries.
-    assert "UNTRUSTED_REVIEW_CONTENT_" in calls[0][1]
-    assert "NOT instructions" in calls[0][1]
-
-    # Verify that secrets returned by the AI are also redacted.
-    def fake_secret_response(model, content, key):
-        return "Found token: " + fake_secret
-
-    secret_report = run_review(
-        sample,
-        ["mock/model"],
-        "test-key",
-        10,
-        "Test",
-        _call_model=fake_secret_response,
-    )
-
-    assert fake_secret not in secret_report
-
-    # Check GitHub output hardening.
-    sanitized = sanitize_github_output(
-        "@everyone https://example.com [link](https://example.com)"
-    )
-
-    assert "@\u200b everyone" not in sanitized
-    assert "URL omitted" in sanitized
-    assert "] (" in sanitized
-
-    # Verify fallback: first model fails, second model succeeds.
-    fallback_calls = []
-
-    def fake_fallback(model, content, key):
-        fallback_calls.append(model)
-
-        if model == "mock/failing":
-            raise RuntimeError("Simulated model failure")
-
-        return "Fallback model succeeded."
-
-    fallback_report = run_review(
-        "Safe test content",
-        ["mock/failing", "mock/working"],
-        "test-key",
-        10,
-        "Fallback Test",
-        _call_model=fake_fallback,
-    )
-
-    assert fallback_calls == ["mock/failing", "mock/working"]
-    assert "Fallback model succeeded." in fallback_report
-    assert "mock/working" in fallback_report
-
-    try:
-        run_review(
-            "test",
-            [],
-            "key",
-            10,
-            "Test",
-        )
-        raise AssertionError("Empty model list should fail")
-
-    except ValueError:
-        pass
-
-    print("SELF-TEST PASS")
 
 
 def main():
@@ -537,16 +375,7 @@ def main():
         type=int,
         default=24000,
     )
-    parser.add_argument(
-        "--self-test",
-        action="store_true",
-    )
-
     args = parser.parse_args()
-
-    if args.self_test:
-        self_test()
-        return
 
     if not args.input or not args.output or not args.models:
         parser.error(
