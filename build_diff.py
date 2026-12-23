@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the lines a PR added, blanking those reported by the Gitleaks Action."""
+"""Write the lines a PR added, blanking those reported by the BetterLeaks Action."""
 import json
 import re
 import subprocess
@@ -8,7 +8,7 @@ from pathlib import Path
 
 # Paths Gitleaks does not scan (allowlists) are never sent to the AI.
 UNSCANNED = re.compile(
-    r"(^|/)(tests|node_modules|vendor|dist|build)/|(^|/)\.gitleaks"
+    r"(^|/)(tests|node_modules|vendor|dist|build)/|(^|/)\.(git|better)leaks"
     r"|(\.lock|-lock\.json|-lock\.yaml|go\.sum|go\.mod|\.min\.js|\.min\.css|\.map"
     r"|\.svg|\.pdf|\.png|\.jpe?g|\.gif|\.zip)$"
 )
@@ -23,18 +23,13 @@ def git(*args):
 def build(base, head, report):
     commits = set(git("rev-list", "--no-merges", "--first-parent",
                       f"{base}..{head}").split())
-    # The Action reads only the first 30 commits of a PR.
-    if len(git("rev-list", f"{base}..{head}").split()) > 30:
-        raise RuntimeError("PR has more than 30 commits; scan would be incomplete")
-
     found = set()
     for result in json.loads(Path(report).read_text())["runs"][0]["results"]:
-        sha = result["partialFingerprints"]["commitSha"]
         place = result["locations"][0]["physicalLocation"]
-        path = place["artifactLocation"]["uri"]
+        path = place["artifactLocation"]["uri"].removeprefix("./")
         region = place["region"]
-        for line in range(region["startLine"], region["endLine"] + 1):
-            found.add((sha, path, line))
+        for line in range(region["startLine"], region.get("endLine", region["startLine"]) + 1):
+            found.add((path, line))
 
     output = []
     stats = git("diff", "--numstat", "--no-renames", "--diff-filter=AM",
@@ -43,15 +38,14 @@ def build(base, head, report):
         added, _, path = row.split("\t", 2)
         if added in ("-", "0") or UNSCANNED.search(path):
             continue
-        sha = origin = line = number = None
+        sha = number = None
         for text in git("blame", "--porcelain", head, "--", path).split("\n"):
             header = re.match(r"^([0-9a-f]{40}) (\d+) (\d+)", text)
             if header:
-                sha, line, number = header[1], int(header[2]), header[3]
-            elif text.startswith("filename "):
-                origin = text[9:]
+                sha, number = header[1], int(header[3])
             elif text.startswith("\t") and sha in commits:
-                hidden = (sha, origin, line) in found or "gitleaks:allow" in text
+                hidden = ((path, number) in found or "gitleaks:allow" in text
+                          or "betterleaks:allow" in text)
                 output.append(f"{path}:{number}: {'' if hidden else text[1:]}")
     return "\n".join(output) + "\n" if output else ""
 
