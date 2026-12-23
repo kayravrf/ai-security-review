@@ -10,7 +10,7 @@ permissions: {}
 
 jobs:
   fetch-pr:
-    name: Scan with Gitleaks and prepare diff
+    name: Scan with BetterLeaks and prepare diff
     # Fork PRs get no secrets, so the AI review is skipped for them.
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -35,23 +35,19 @@ jobs:
           persist-credentials: false
 
       - name: Ignore suppressions supplied by the PR
-        run: rm -f .gitleaksignore
+        run: rm -f .gitleaksignore .betterleaksignore
 
-      - name: Run Gitleaks
+      - name: Run BetterLeaks
         id: scan
-        uses: gitleaks/gitleaks-action@v3
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
-          GITLEAKS_VERSION: latest
-          GITLEAKS_CONFIG: ${{ github.workspace }}/trusted/.gitleaks.toml
-          GITLEAKS_ENABLE_COMMENTS: "false"
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
-
-      - name: Stop if the scan itself failed
-        if: steps.scan.outputs.exit-code != '0' && steps.scan.outputs.exit-code != '2'
-        run: exit 1
+        uses: dortort/betterleaks-action@v1
+        with:
+          version: latest
+          scan-mode: filesystem
+          config: trusted/.betterleaks.toml
+          report-path: results.sarif
+          extra-args: --no-allow-signatures
+          validate: "false"
+          fail-on-leak: "false"
 
       - name: Blank reported secrets
         run: >-
