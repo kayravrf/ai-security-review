@@ -20,16 +20,46 @@ def git(*args):
     return out.decode("utf-8", errors="replace")
 
 
-def build(base, head, report):
-    commits = set(git("rev-list", "--no-merges", "--first-parent",
-                      f"{base}..{head}").split())
+def findings(report):
     found = set()
     for result in json.loads(Path(report).read_text())["runs"][0]["results"]:
         place = result["locations"][0]["physicalLocation"]
         path = place["artifactLocation"]["uri"].removeprefix("./")
         region = place["region"]
-        for line in range(region["startLine"], region.get("endLine", region["startLine"]) + 1):
+        end = region.get("endLine", region["startLine"])
+        for line in range(region["startLine"], end + 1):
             found.add((path, line))
+    return found
+
+
+def redact_line(found, path, number, text):
+    hidden = ((path, number) in found or "gitleaks:allow" in text
+              or "betterleaks:allow" in text)
+    return f"{path}:{number}: {'' if hidden else text}"
+
+
+def build_full(report):
+    """Every tracked text file of the checked-out branch."""
+    found = findings(report)
+    output = []
+    for path in filter(None, git("ls-files", "-z").split("\0")):
+        file = Path(path)
+        if UNSCANNED.search(path) or file.is_symlink() or not file.is_file():
+            continue
+        data = file.read_bytes()
+        if b"\0" in data:
+            continue
+        lines = data.decode("utf-8", errors="replace").split("\n")
+        if lines and not lines[-1]:
+            lines.pop()
+        output += [redact_line(found, path, n, t) for n, t in enumerate(lines, 1)]
+    return "\n".join(output) + "\n" if output else ""
+
+
+def build(base, head, report):
+    commits = set(git("rev-list", "--no-merges", "--first-parent",
+                      f"{base}..{head}").split())
+    found = findings(report)
 
     output = []
     stats = git("diff", "--numstat", "--no-renames", "--diff-filter=AM",
@@ -44,12 +74,15 @@ def build(base, head, report):
             if header:
                 sha, number = header[1], int(header[3])
             elif text.startswith("\t") and sha in commits:
-                hidden = ((path, number) in found or "gitleaks:allow" in text
-                          or "betterleaks:allow" in text)
-                output.append(f"{path}:{number}: {'' if hidden else text[1:]}")
+                output.append(redact_line(found, path, number, text[1:]))
     return "\n".join(output) + "\n" if output else ""
 
 
 if __name__ == "__main__":
-    base, head, report, target = sys.argv[1:5]
-    Path(target).write_text(build(base, head, report), encoding="utf-8")
+    if sys.argv[1] == "--full":
+        report, target = sys.argv[2:4]
+        text = build_full(report)
+    else:
+        base, head, report, target = sys.argv[1:5]
+        text = build(base, head, report)
+    Path(target).write_text(text, encoding="utf-8")

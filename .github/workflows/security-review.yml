@@ -5,6 +5,14 @@ on:
     types: [opened, synchronize, reopened]
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      scan_mode:
+        description: Scan mode (pull requests always scan the diff)
+        type: choice
+        options:
+          - full_branch
+        default: full_branch
 
 permissions: {}
 
@@ -12,7 +20,7 @@ jobs:
   fetch-pr:
     name: Scan with BetterLeaks and prepare diff
     # Fork PRs get no secrets, so the AI review is skipped for them.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -23,14 +31,14 @@ jobs:
       - name: Checkout PR commits (data only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
           path: trusted
           persist-credentials: false
 
@@ -50,11 +58,16 @@ jobs:
           fail-on-leak: "false"
 
       - name: Blank reported secrets
+        if: github.event_name == 'pull_request'
         run: >-
           python3 trusted/build_diff.py
           "${{ github.event.pull_request.base.sha }}"
           "${{ github.event.pull_request.head.sha }}"
           results.sarif redacted-pr-diff.txt
+
+      - name: Blank reported secrets (full branch)
+        if: github.event_name == 'workflow_dispatch'
+        run: python3 trusted/build_diff.py --full results.sarif redacted-pr-diff.txt
 
       - name: Upload redacted diff
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -76,7 +89,7 @@ jobs:
       - name: Checkout trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Set up Python
@@ -113,11 +126,12 @@ jobs:
           retention-days: 1
 
   publish-report:
-    name: Publish PR comment
+    name: Publish comment
     needs: ai-review
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: write
       issues: write
       pull-requests: write
 
@@ -132,6 +146,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
           import json
@@ -143,6 +158,7 @@ jobs:
           token = os.environ["GH_TOKEN"]
           repository = os.environ["GITHUB_REPOSITORY"]
           pr_number = os.environ["PR_NUMBER"]
+          sha = os.environ["COMMIT_SHA"]
 
           report = Path("review.md").read_text(encoding="utf-8")
 
@@ -158,10 +174,9 @@ jobs:
           if len(body) > 60000:
               body = body[:59900] + "\n\n[Report truncated.]"
 
-          url = (
-              f"https://api.github.com/repos/{repository}"
-              f"/issues/{pr_number}/comments"
-          )
+          # Pull requests get a PR comment, full-branch runs a commit comment.
+          target = f"issues/{pr_number}" if pr_number else f"commits/{sha}"
+          url = f"https://api.github.com/repos/{repository}/{target}/comments"
 
           data = json.dumps({"body": body}).encode("utf-8")
 
