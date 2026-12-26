@@ -35,22 +35,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Checkout trusted base branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
-          path: trusted
-          persist-credentials: false
-
-      - name: Check that the review files are on the base branch
-        run: |
-          for file in .betterleaks.toml build_diff.py ai_review.py; do
-            if [ ! -f "trusted/$file" ]; then
-              echo "::error::$file is missing from the base branch. Upload all project files to the root of main first, then open a new pull request."
-              exit 1
-            fi
-          done
-
       - name: Ignore suppressions supplied by the PR
         run: rm -f .gitleaksignore .betterleaksignore
 
@@ -60,7 +44,7 @@ jobs:
         with:
           version: latest
           scan-mode: filesystem
-          config: trusted/.betterleaks.toml
+          config: .betterleaks.toml
           report-path: results.sarif
           extra-args: --no-allow-signatures
           validate: "false"
@@ -69,14 +53,14 @@ jobs:
       - name: Blank reported secrets
         if: github.event_name == 'pull_request'
         run: >-
-          python3 trusted/build_diff.py
+          python3 build_diff.py
           "${{ github.event.pull_request.base.sha }}"
           "${{ github.event.pull_request.head.sha }}"
           results.sarif redacted-pr-diff.txt
 
       - name: Blank reported secrets (full branch)
         if: github.event_name == 'workflow_dispatch'
-        run: python3 trusted/build_diff.py --full results.sarif redacted-pr-diff.txt
+        run: python3 build_diff.py --full results.sarif redacted-pr-diff.txt
 
       - name: Upload redacted diff
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -95,10 +79,10 @@ jobs:
       contents: read
 
     steps:
-      - name: Checkout trusted base branch
+      - name: Checkout review script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Set up Python

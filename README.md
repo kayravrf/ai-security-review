@@ -11,7 +11,7 @@ GitHub Actions workflows for secret scanning and AI-assisted security review.
 
 ## Setup
 
-Upload the files, including the `.github` folder, to the root of the `main` branch **before** opening a pull request. The review reads its config and scripts from the base branch, so a pull request that adds these files for the first time fails. Then add these under **Settings → Secrets and variables → Actions**:
+Upload the files, including the `.github` folder, to the repository root. A pull request that adds these files can be reviewed right away. Then add these under **Settings → Secrets and variables → Actions**:
 
 | Name | Type | Description |
 |---|---|---|
@@ -34,7 +34,7 @@ Large branches are reviewed in several parts, use more API quota, and may hit th
 
 ## Secret scan
 
-The `BetterLeaks` workflow runs on pull requests, on pushes to `main`, and manually. Its report is the `betterleaks-results` artifact. Rules are in `.betterleaks.toml`.
+The `BetterLeaks` workflow runs on pull requests, on pushes to `main`, and manually. Its report is the `betterleaks-results` artifact. Rules are in `.betterleaks.toml`. The review uses the config and scripts from the pull request (or the selected branch), so you can test changes before merging.
 
 ## Limitations
 
@@ -42,4 +42,4 @@ The `BetterLeaks` workflow runs on pull requests, on pushes to `main`, and manua
 - Pull requests from forks do not get an AI review.
 - Secret scanners can miss secrets.
 - This is a static review, not a penetration test.
-- Anyone with write access can change the workflow in their branch.
+- Anyone with write access can change the rules, scripts or workflow in their branch, which can send secrets to the AI. Review such changes carefully.
