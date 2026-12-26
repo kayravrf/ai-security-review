@@ -42,6 +42,15 @@ jobs:
           path: trusted
           persist-credentials: false
 
+      - name: Check that the review files are on the base branch
+        run: |
+          for file in .betterleaks.toml build_diff.py ai_review.py; do
+            if [ ! -f "trusted/$file" ]; then
+              echo "::error::$file is missing from the base branch. Upload all project files to the root of main first, then open a new pull request."
+              exit 1
+            fi
+          done
+
       - name: Ignore suppressions supplied by the PR
         run: rm -f .gitleaksignore .betterleaksignore
 

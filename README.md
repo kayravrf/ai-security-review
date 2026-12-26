@@ -11,7 +11,7 @@ GitHub Actions workflows for secret scanning and AI-assisted security review.
 
 ## Setup
 
-Upload the files, including the `.github` folder, to the `main` branch. Then add these under **Settings → Secrets and variables → Actions**:
+Upload the files, including the `.github` folder, to the root of the `main` branch **before** opening a pull request. The review reads its config and scripts from the base branch, so a pull request that adds these files for the first time fails. Then add these under **Settings → Secrets and variables → Actions**:
 
 | Name | Type | Description |
 |---|---|---|
