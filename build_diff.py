@@ -9,6 +9,7 @@ from pathlib import Path
 # Paths Gitleaks does not scan (allowlists) are never sent to the AI.
 UNSCANNED = re.compile(
     r"(^|/)(tests|node_modules|vendor|dist|build)/|(^|/)\.(git|better)leaks"
+    r"|(^|/)(\.env[^/]*|id_rsa|id_ed25519)$|\.(pem|key|p12|pfx|tfstate)$"
     r"|(\.lock|-lock\.json|-lock\.yaml|go\.sum|go\.mod|\.min\.js|\.min\.css|\.map"
     r"|\.svg|\.pdf|\.png|\.jpe?g|\.gif|\.zip)$"
 )
@@ -57,6 +58,9 @@ def build_full(report):
 
 
 def build(base, head, report):
+    for revision in (base, head):
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("base and head must be full commit SHAs")
     commits = set(git("rev-list", "--no-merges", "--first-parent",
                       f"{base}..{head}").split())
     found = findings(report)
