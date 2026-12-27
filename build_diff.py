@@ -23,18 +23,18 @@ def git(*args):
 def findings(report):
     found = set()
     for result in json.loads(Path(report).read_text())["runs"][0]["results"]:
-        place = result["locations"][0]["physicalLocation"]
-        path = place["artifactLocation"]["uri"].removeprefix("./")
-        region = place["region"]
-        end = region.get("endLine", region["startLine"])
-        for line in range(region["startLine"], end + 1):
-            found.add((path, line))
+        for location in result["locations"]:
+            place = location["physicalLocation"]
+            path = place["artifactLocation"]["uri"].removeprefix("./")
+            region = place["region"]
+            end = region.get("endLine", region["startLine"])
+            for line in range(region["startLine"], end + 1):
+                found.add((path, line))
     return found
 
 
 def redact_line(found, path, number, text):
-    hidden = ((path, number) in found or "gitleaks:allow" in text
-              or "betterleaks:allow" in text)
+    hidden = (path, number) in found
     return f"{path}:{number}: {'' if hidden else text}"
 
 

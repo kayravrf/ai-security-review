@@ -52,11 +52,10 @@ jobs:
 
       - name: Blank reported secrets
         if: github.event_name == 'pull_request'
-        run: >-
-          python3 build_diff.py
-          "${{ github.event.pull_request.base.sha }}"
-          "${{ github.event.pull_request.head.sha }}"
-          results.sarif redacted-pr-diff.txt
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 build_diff.py "$BASE_SHA" "$HEAD_SHA" results.sarif redacted-pr-diff.txt
 
       - name: Blank reported secrets (full branch)
         if: github.event_name == 'workflow_dispatch'
