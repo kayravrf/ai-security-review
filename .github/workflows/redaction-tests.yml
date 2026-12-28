@@ -38,7 +38,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Check Python syntax
-        run: python -m py_compile build_diff.py ai_review.py tests/test_ai_review.py
+        run: python -m py_compile build_diff.py ai_review.py publish_comment.py tests/test_ai_review.py
 
       - name: Check whitespace
         run: git diff --check

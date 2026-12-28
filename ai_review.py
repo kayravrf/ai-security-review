@@ -118,6 +118,9 @@ def build_untrusted_prompt(content: str) -> str:
 
     boundary = secrets.token_hex(16)
 
+    # Keep the content from closing the code fence below.
+    content = content.replace("```", "` ` `")
+
     start = f"UNTRUSTED_REVIEW_CONTENT_{boundary}_START"
     end = f"UNTRUSTED_REVIEW_CONTENT_{boundary}_END"
 
@@ -230,7 +233,7 @@ def sanitize_github_output(text: str) -> str:
     text = text.replace("](", "] (")
 
     # Remove raw HTML tags.
-    text = re.sub(r"<[^>]*>", "", text)
+    text = re.sub(r"<[^>\n]*>", "", text)
 
     # Remove URLs so the report cannot introduce clickable links.
     text = re.sub(
