@@ -47,7 +47,7 @@ jobs:
           config: .betterleaks.toml
           report-path: results.sarif
           extra-args: --no-allow-signatures
-          validate: "false"
+          validation: "false"
           fail-on-leak: "false"
 
       - name: Blank reported secrets
