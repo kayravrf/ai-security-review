@@ -15,16 +15,8 @@ Upload the files, including the `.github` folder, to the repository root. A pull
 
 | Name | Type | Description |
 |---|---|---|
-| `OPENROUTER_API_KEY` | Environment secret (`ai-review`) | API key for the AI models |
+| `OPENROUTER_API_KEY` | Repository secret | API key for the AI models |
 | `AI_MODELS` | Variable | Models to use |
-
-## Approval before the API key is used
-
-1. Under **Settings → Environments**, create `ai-review`.
-2. Enable **Required reviewers** and add yourself. Leave **Prevent self-review** off if you are the only reviewer.
-3. Add `OPENROUTER_API_KEY` as a secret of this environment and **delete the repository secret** with the same name.
-
-Each AI review then waits for **Review deployments → Approve**. Check changes to workflows and Python files before approving. Required reviewers work on public repositories; private repositories need GitHub Enterprise.
 
 ## Diff scan (default)
 
