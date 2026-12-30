@@ -332,6 +332,14 @@ def run_review(
 
         heading = f"## {label}\n"
         heading += f"### Model: `{selected_model}`\n"
+        unused = models[models.index(selected_model) + 1:]
+        if model_errors:
+            heading += f"Failed before this model: {', '.join(model_errors)}\n"
+        if unused:
+            heading += (
+                "Not used (fallback, tried only if the models above fail): "
+                f"{', '.join(unused)}\n"
+            )
 
         sections.append(heading + safe_output.strip())
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Post review.md as a PR comment (updated in place) or a commit comment."""
+"""Post review.md as a PR comment (a new one each run) or a commit comment."""
 import json
 import os
 import urllib.request
@@ -38,11 +38,6 @@ def main():
         api("POST", f"{repo}/commits/{os.environ['COMMIT_SHA']}/comments",
             {"body": body})
         return
-    for comment in api("GET", f"{repo}/issues/{number}/comments?per_page=100"):
-        if (comment["user"]["login"] == "github-actions[bot]"
-                and comment["body"].startswith(MARKER)):
-            api("PATCH", f"{repo}/issues/comments/{comment['id']}", {"body": body})
-            return
     api("POST", f"{repo}/issues/{number}/comments", {"body": body})
 
 
