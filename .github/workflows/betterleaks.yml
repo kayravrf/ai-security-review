@@ -29,7 +29,7 @@ jobs:
           scan-mode: git
           config: .betterleaks.toml
           report-path: betterleaks-results.sarif
-          validate: "false"
+          validation: "false"
 
       - name: Upload report
         if: always()
