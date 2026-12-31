@@ -18,7 +18,8 @@ matchesAny(finding.secret, [
   "^os\\.environ(\\.get\\(\\[?)?$",
   "^[A-Za-z_][A-Za-z_.]*(\\(\\[?|\\([a-z_]*\\)|,)$",
   "^\\{[a-z_]+\\}$",
-  "^Read-Host$"
+  "^Read-Host$",
+  "^\\(api_key$"
 ])
 '''
 
