@@ -61,14 +61,13 @@ def build(base, head, report):
     for revision in (base, head):
         if not re.fullmatch(r"[0-9a-f]{40}", revision):
             raise ValueError("base and head must be full commit SHAs")
-    commits = set(git("rev-list", "--no-merges", "--first-parent",
-                      f"{base}..{head}").split())
+    commits = set(git("rev-list", f"{base}..{head}").split())
     found = findings(report)
 
     output = []
-    stats = git("diff", "--numstat", "--no-renames", "--diff-filter=AM",
+    stats = git("diff", "--numstat", "-z", "--no-renames", "--diff-filter=AM",
                 f"{base}...{head}")
-    for row in stats.splitlines():
+    for row in filter(None, stats.split("\0")):
         added, _, path = row.split("\t", 2)
         if added in ("-", "0") or UNSCANNED.search(path):
             continue
