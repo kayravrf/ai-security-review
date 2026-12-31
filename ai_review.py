@@ -221,6 +221,12 @@ def sanitize_github_output(text: str) -> str:
     the model response or restricting GitHub permissions.
     """
 
+    # Remove raw HTML tags first: removing one later could join text back
+    # into a mention or a link.
+    removed = 1
+    while removed:
+        text, removed = re.subn(r"<[^<>\n]*>", "", text)
+
     # Prevent automatic GitHub mentions.
     text = re.sub(
         r"@(everyone|here|[A-Za-z0-9_-]+)",
@@ -229,11 +235,10 @@ def sanitize_github_output(text: str) -> str:
         flags=re.IGNORECASE,
     )
 
-    # Break Markdown links.
-    text = text.replace("](", "] (")
-
-    # Remove raw HTML tags.
-    text = re.sub(r"<[^>\n]*>", "", text)
+    # Break Markdown links, including reference and www links.
+    text = text.replace("](", "] (").replace("]:", "] :")
+    text = re.sub(r"(?i)\bwww\.", "www\u200b.", text)
+    text = re.sub(r"(?<![:/\w])//(?=[\w-]+\.)", "/\u200b/", text)
 
     # Remove URLs so the report cannot introduce clickable links.
     text = re.sub(
@@ -288,7 +293,7 @@ def run_review(
             "No content to review.\n"
         )
 
-    sections = []
+    sections = {model: [] for model in models}
 
     for chunk_index, chunk in enumerate(chunks, 1):
 
@@ -313,7 +318,7 @@ def run_review(
             except Exception as exc:
                 error = type(exc).__name__
                 model_errors.append(f"{model}: {error}")
-                sections.append(f"{heading}This model failed: {error}")
+                sections[model].append(f"{heading}This model failed: {error}")
                 continue
 
             answered += 1
@@ -322,7 +327,9 @@ def run_review(
                     output[:MAX_MODEL_OUTPUT_CHARS]
                     + "\n\n[Output truncated due to length limit.]"
                 )
-            sections.append(heading + sanitize_github_output(output).strip())
+            sections[model].append(
+                heading + sanitize_github_output(output).strip()
+            )
 
         if not answered:
             raise RuntimeError(
@@ -333,7 +340,9 @@ def run_review(
         "## AI Security Review\n\n"
         "> Static AI-assisted review only. "
         "No code execution or live penetration testing was performed.\n\n"
-        + "\n\n---\n\n".join(sections).rstrip()
+        + "\n\n---\n\n".join(
+            part for parts in sections.values() for part in parts
+        ).rstrip()
         + "\n"
     )
 
