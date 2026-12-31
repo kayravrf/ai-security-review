@@ -265,8 +265,16 @@ def run_review(
     if not models:
         raise ValueError("At least one model must be configured")
 
+    api_key = (api_key or "").strip()
+
     if not api_key:
         raise ValueError("OPENROUTER_API_KEY is empty")
+
+    if not (api_key.isascii() and api_key.isprintable()) or " " in api_key:
+        raise ValueError(
+            "OPENROUTER_API_KEY contains spaces, line breaks or other invalid "
+            "characters. Add the secret again with only the key."
+        )
 
     chunks = chunk_text(
         raw_text,
