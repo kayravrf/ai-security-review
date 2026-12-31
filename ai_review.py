@@ -65,7 +65,7 @@ Return GitHub-flavored Markdown with:
 
 
 MAX_MODEL_OUTPUT_CHARS = 12000
-MAX_FINAL_REPORT_CHARS = 30000
+MAX_FINAL_REPORT_CHARS = 58000
 
 
 def chunk_text(
@@ -292,56 +292,34 @@ def run_review(
 
         prompt_content = build_untrusted_prompt(chunk)
 
-        output = None
-        selected_model = None
         model_errors = []
+        answered = 0
 
+        # Every configured model reviews the chunk on its own.
         for model in models:
+            heading = f"## {label}\n### Model: `{model}`\n"
             try:
-                candidate = _call_model(
-                    model,
-                    prompt_content,
-                    api_key,
-                )
-
-                if not isinstance(candidate, str) or not candidate.strip():
+                output = _call_model(model, prompt_content, api_key)
+                if not isinstance(output, str) or not output.strip():
                     raise RuntimeError("Empty or invalid model response")
-
-                output = candidate
-                selected_model = model
-                break
-
             except Exception as exc:
-                model_errors.append(f"{model}: {type(exc).__name__}")
+                error = type(exc).__name__
+                model_errors.append(f"{model}: {error}")
+                sections.append(f"{heading}This model failed: {error}")
+                continue
 
-        if output is None:
+            answered += 1
+            if len(output) > MAX_MODEL_OUTPUT_CHARS:
+                output = (
+                    output[:MAX_MODEL_OUTPUT_CHARS]
+                    + "\n\n[Output truncated due to length limit.]"
+                )
+            sections.append(heading + sanitize_github_output(output).strip())
+
+        if not answered:
             raise RuntimeError(
-                "All configured models failed: "
-                + "; ".join(model_errors)
+                "All configured models failed: " + "; ".join(model_errors)
             )
-
-        safe_output = output
-
-        if len(safe_output) > MAX_MODEL_OUTPUT_CHARS:
-            safe_output = (
-                safe_output[:MAX_MODEL_OUTPUT_CHARS]
-                + "\n\n[Output truncated due to length limit.]"
-            )
-
-        safe_output = sanitize_github_output(safe_output)
-
-        heading = f"## {label}\n"
-        heading += f"### Model: `{selected_model}`\n"
-        unused = models[models.index(selected_model) + 1:]
-        if model_errors:
-            heading += f"Failed before this model: {', '.join(model_errors)}\n"
-        if unused:
-            heading += (
-                "Not used (fallback, tried only if the models above fail): "
-                f"{', '.join(unused)}\n"
-            )
-
-        sections.append(heading + safe_output.strip())
 
     report = (
         "## AI Security Review\n\n"

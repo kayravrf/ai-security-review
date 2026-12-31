@@ -16,7 +16,7 @@ Upload the files, including the `.github` folder, to the repository root. A pull
 | Name | Type | Description |
 |---|---|---|
 | `OPENROUTER_API_KEY` | Repository secret | API key for the AI models |
-| `AI_MODELS` | Variable | Models to use |
+| `AI_MODELS` | Variable | Comma-separated models; each one reviews separately |
 
 ## API key safety (private repository without approval step)
 
