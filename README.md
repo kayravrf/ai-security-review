@@ -38,7 +38,9 @@ Use this to review a whole branch, for example to find existing technical debt.
 2. Select the branch and choose `full_branch` as the scan mode.
 3. The result is posted as a **commit comment** on the scanned commit.
 
-Large branches are reviewed in several parts, use more API quota, and may hit the 30-minute job limit. Long reports are truncated.
+For large branches, run with **estimate_only** first: it shows the number of requests and tokens without calling any AI. Then untick it. You can limit the run with **paths** (for example `src/auth/ api/`).
+
+Requests run in parallel. The progress is in the job log, and after about 5 hours 20 minutes no new requests are sent. The full report is the `ai-review-report` artifact (kept 7 days); the comment is truncated. A failed or stopped run cannot be resumed.
 
 ## Secret scan
 

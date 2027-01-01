@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Callable
 
 import requests
@@ -65,7 +66,7 @@ Return GitHub-flavored Markdown with:
 
 
 MAX_MODEL_OUTPUT_CHARS = 12000
-MAX_FINAL_REPORT_CHARS = 58000
+WORKERS = 6
 
 
 def chunk_text(
@@ -167,7 +168,7 @@ def call_model(
                 url,
                 headers=headers,
                 json=payload,
-                timeout=(10, 45),
+                timeout=(10, 600),
             )
 
             if response.status_code == 429 or response.status_code >= 500:
@@ -202,7 +203,8 @@ def call_model(
 
             time.sleep(min(2 ** attempt, 8))
 
-        except (requests.Timeout, requests.ConnectionError):
+        # A read timeout is not retried: the request may already be billed.
+        except requests.ConnectionError:
 
             if attempt >= retries:
                 raise
@@ -258,7 +260,9 @@ def run_review(
     max_chunk_lines: int,
     source_label: str,
     _call_model: Callable = call_model,
-    max_chunk_chars: int = 24000
+    max_chunk_chars: int = 24000,
+    save: Callable = None,
+    deadline: float = None,
 ) -> str:
 
     models = [
@@ -281,81 +285,79 @@ def run_review(
             "characters. Add the secret again with only the key."
         )
 
-    chunks = chunk_text(
-        raw_text,
-        max_chunk_lines,
-        max_chunk_chars,
-    )
+    chunks = chunk_text(raw_text, max_chunk_lines, max_chunk_chars)
 
     if not chunks:
-        return (
+        return "## AI Security Review\n\nNo content to review.\n"
+
+    total = len(chunks) * len(models)
+    results = {}
+    errors = []
+    stop = []
+
+    def review(model, index):
+        # No new request after the deadline or a key/credit problem.
+        if stop or (deadline and time.monotonic() > deadline):
+            return None
+        label = (source_label if len(chunks) == 1
+                 else f"{source_label} (part {index + 1}/{len(chunks)})")
+        heading = f"## {label}\n### Model: `{model}`\n"
+        try:
+            output = _call_model(
+                model, build_untrusted_prompt(chunks[index]), api_key)
+            if not isinstance(output, str) or not output.strip():
+                raise RuntimeError("Empty or invalid model response")
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status in (401, 402, 403):
+                stop.append(status)
+            error = type(exc).__name__ + (f" {status}" if status else "")
+            errors.append(f"{model}: {error}")
+            return False, f"{heading}This model failed: {error}"
+        if len(output) > MAX_MODEL_OUTPUT_CHARS:
+            output = (output[:MAX_MODEL_OUTPUT_CHARS]
+                      + "\n\n[Output truncated due to length limit.]")
+        return True, heading + sanitize_github_output(output).strip()
+
+    def report():
+        done = sum(1 for ok, _ in results.values() if ok)
+        text = (
             "## AI Security Review\n\n"
-            "No content to review.\n"
+            "> Static AI-assisted review only. "
+            "No code execution or live penetration testing was performed.\n\n"
+            f"Completed {done} of {total} reviews "
+            f"({len(chunks)} parts, {len(models)} models).\n\n"
         )
+        if done < total:
+            text += "**This report is incomplete.**\n\n"
+        if stop:
+            text += f"Stopped early: HTTP {stop[0]}, check the key and credit.\n\n"
+        return text + "\n\n---\n\n".join(
+            results[(m, i)][1]
+            for m in range(len(models))
+            for i in range(len(chunks))
+            if (m, i) in results
+        ) + "\n"
 
-    sections = {model: [] for model in models}
-
-    for chunk_index, chunk in enumerate(chunks, 1):
-
-        label = (
-            source_label
-            if len(chunks) == 1
-            else f"{source_label} (part {chunk_index}/{len(chunks)})"
-        )
-
-        prompt_content = build_untrusted_prompt(chunk)
-
-        model_errors = []
-        answered = 0
-
-        # Every configured model reviews the chunk on its own.
-        for model in models:
-            heading = f"## {label}\n### Model: `{model}`\n"
-            try:
-                output = _call_model(model, prompt_content, api_key)
-                if not isinstance(output, str) or not output.strip():
-                    raise RuntimeError("Empty or invalid model response")
-            except Exception as exc:
-                error = type(exc).__name__
-                model_errors.append(f"{model}: {error}")
-                sections[model].append(f"{heading}This model failed: {error}")
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        jobs = {
+            pool.submit(review, model, i): (m, i)
+            for i in range(len(chunks))
+            for m, model in enumerate(models)
+        }
+        for job in as_completed(jobs):
+            if job.result() is None:
                 continue
+            results[jobs[job]] = job.result()
+            print(f"Progress: {len(results)}/{total}", flush=True)
+            if save:
+                save(report())
 
-            answered += 1
-            if len(output) > MAX_MODEL_OUTPUT_CHARS:
-                output = (
-                    output[:MAX_MODEL_OUTPUT_CHARS]
-                    + "\n\n[Output truncated due to length limit.]"
-                )
-            sections[model].append(
-                heading + sanitize_github_output(output).strip()
-            )
+    if not any(ok for ok, _ in results.values()):
+        raise RuntimeError(
+            "All configured models failed: " + "; ".join(errors[:10]))
 
-        if not answered:
-            raise RuntimeError(
-                "All configured models failed: " + "; ".join(model_errors)
-            )
-
-    report = (
-        "## AI Security Review\n\n"
-        "> Static AI-assisted review only. "
-        "No code execution or live penetration testing was performed.\n\n"
-        + "\n\n---\n\n".join(
-            part for parts in sections.values() for part in parts
-        ).rstrip()
-        + "\n"
-    )
-
-    safe_report = report
-
-    # Final report size limit.
-    if len(safe_report) > MAX_FINAL_REPORT_CHARS:
-        safe_report = (
-            safe_report[:MAX_FINAL_REPORT_CHARS]
-            + "\n\n[Report truncated due to size limit.]\n"
-        )
-
-    return safe_report
+    return report()
 
 
 def main():
@@ -379,14 +381,37 @@ def main():
     parser.add_argument(
         "--max-chunk-chars",
         type=int,
-        default=24000,
+        default=60000,
     )
+    parser.add_argument("--plan", action="store_true")
+    parser.add_argument("--max-minutes", type=int, default=320)
     args = parser.parse_args()
 
     if not args.input or not args.output or not args.models:
         parser.error(
             "--input, --output and --models are required"
         )
+
+    def save(text):
+        with open(args.output, "w", encoding="utf-8") as file:
+            file.write(text)
+
+    if args.plan:
+        with open(args.input, encoding="utf-8", errors="replace") as file:
+            text = file.read()
+        parts = len(chunk_text(text, args.max_chunk_lines,
+                               args.max_chunk_chars))
+        models = [m for m in args.models.split(",") if m.strip()]
+        plan = (
+            "## AI Security Review: estimate only\n\n"
+            f"{len(text)} characters, {parts} parts, {len(models)} models, "
+            f"{parts * len(models)} requests.\n\n"
+            f"Roughly {len(text) // 4 * len(models):,} input tokens in total, "
+            "plus the answers. Multiply by your models' prices.\n"
+        )
+        save(plan)
+        print(plan)
+        return
 
     api_key = os.environ.get(
         "OPENROUTER_API_KEY",
@@ -412,14 +437,11 @@ def main():
         args.max_chunk_lines,
         args.source_label,
         max_chunk_chars=args.max_chunk_chars,
+        save=save,
+        deadline=time.monotonic() + args.max_minutes * 60,
     )
 
-    with open(
-        args.output,
-        "w",
-        encoding="utf-8",
-    ) as file:
-        file.write(result)
+    save(result)
 
     print(
         f"Wrote review to {args.output} "
