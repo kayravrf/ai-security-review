@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Write the lines a PR added, blanking those reported by the BetterLeaks Action."""
 import json
+import os
 import re
 import subprocess
 import sys
@@ -39,12 +40,14 @@ def redact_line(found, path, number, text):
     return f"{path}:{number}: {'' if hidden else text}"
 
 
-def build_full(report):
+def build_full(report, prefixes=()):
     """Every tracked text file of the checked-out branch."""
     found = findings(report)
     output = []
     for path in filter(None, git("ls-files", "-z").split("\0")):
         file = Path(path)
+        if prefixes and not path.startswith(tuple(prefixes)):
+            continue
         if UNSCANNED.search(path) or file.is_symlink() or not file.is_file():
             continue
         data = file.read_bytes()
@@ -84,7 +87,7 @@ def build(base, head, report):
 if __name__ == "__main__":
     if sys.argv[1] == "--full":
         report, target = sys.argv[2:4]
-        text = build_full(report)
+        text = build_full(report, os.environ.get("REVIEW_PATHS", "").split())
     else:
         base, head, report, target = sys.argv[1:5]
         text = build(base, head, report)

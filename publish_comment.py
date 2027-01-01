@@ -32,7 +32,7 @@ def main():
         raise SystemExit("Review report is empty")
     body = f"{MARKER}\nAutomated AI-assisted static security review.\n\n{report}"
     if len(body) > 60000:
-        body = body[:59900] + "\n\n[Report truncated.]"
+        body = body[:59800] + "\n\n[Truncated. Download the full report from the ai-review-report artifact.]"
 
     if not number:
         api("POST", f"{repo}/commits/{os.environ['COMMIT_SHA']}/comments",
